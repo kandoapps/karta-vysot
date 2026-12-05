@@ -98,7 +98,7 @@ const placeClass = (...c) => ['in', ['get', 'class'], ['literal', c]]
 
 function labelLayers() {
   return [
-    label('country', 'place', { 'text-font': ['Noto Sans Bold'], 'text-size': byZoom(1, 11, 5, 19), 'text-max-width': 6 }, placeClass('country'), 0, 7),
+    label('country', 'place', { 'text-font': ['Noto Sans Bold'], 'text-size': byZoom(1, 11, 5, 17), 'text-max-width': 6, 'text-padding': 14, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, placeClass('country'), 0, 7),
     label('state', 'place', { 'text-size': byZoom(4, 11, 8, 14), 'text-max-width': 8, 'text-letter-spacing': 0.1 }, placeClass('state'), 5, 8),
     label('city', 'place', { 'text-font': ['Noto Sans Bold'], 'text-size': byZoom(4.5, 11, 7, 14, 11, 19), 'text-max-width': 8, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, placeClass('city'), 4.5),
     label('town', 'place', { 'text-size': byZoom(6, 12, 11, 15), 'text-max-width': 8, 'symbol-sort-key': ['coalesce', ['get', 'rank'], 99] }, placeClass('town'), 6),
@@ -111,7 +111,15 @@ function labelLayers() {
 
 const LABEL_IDS = labelLayers().map((l) => l.id)
 
-const SAT_PAINT = { 'raster-fade-duration': 300, 'raster-saturation': 0.12, 'raster-contrast': 0.08, 'raster-resampling': 'linear' }
+// Снимки без «усилителей»: насыщенность у мозаики Sentinel-2 и так высокая, пустыни уходили в кислотный оранжевый.
+const SAT_PAINT = { 'raster-fade-duration': 300, 'raster-resampling': 'linear' }
+const EOX_PAINT = { ...SAT_PAINT, 'raster-saturation': -0.18, 'raster-contrast': 0.06, 'raster-brightness-max': 0.96 }
+
+// На плотных экранах (Retina, телефоны) берём тайлы на уровень подробнее, иначе снимок мылится вдвое.
+const SHARP = (devicePixelRatio || 1) >= 1.5
+const SAT_TILE = SHARP ? 128 : 256
+// Глобус целиком — это всего пара десятков тайлов, поэтому для мозаики Sentinel-2 всегда берём подробнее
+const EOX_TILE = 128
 
 function buildStyle() {
   return {
@@ -132,14 +140,14 @@ function buildStyle() {
       eox: {
         type: 'raster',
         tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg'],
-        tileSize: 256,
+        tileSize: EOX_TILE,
         maxzoom: 13,
         attribution: 'Sentinel-2 cloudless © EOX (Copernicus)',
       },
       sat: {
         type: 'raster',
         tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`],
-        tileSize: 256,
+        tileSize: SAT_TILE,
         maxzoom: 19,
         attribution: 'Снимки © Esri, Maxar, Earthstar Geographics',
       },
@@ -176,8 +184,8 @@ function buildStyle() {
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#00061a' } },
       // на дальних планах — чистая мозаика Sentinel-2, ближе — подробные снимки Esri
-      { id: 'eox', type: 'raster', source: 'eox', maxzoom: 10, paint: { ...SAT_PAINT } },
-      { id: 'sat', type: 'raster', source: 'sat', minzoom: 7.5, paint: { ...SAT_PAINT } },
+      { id: 'eox', type: 'raster', source: 'eox', maxzoom: 10, paint: EOX_PAINT },
+      { id: 'sat', type: 'raster', source: 'sat', minzoom: 7.5, paint: SAT_PAINT },
       { id: 'light', type: 'raster', source: 'light', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 250 } },
       { id: 'dark', type: 'raster', source: 'dark', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 250 } },
       {
@@ -319,7 +327,8 @@ function applyShading() {
   const strength = state.elev ? 0.45 : state.base === 'sat' ? 0.16 : 0.28
   const show = state.elev || state.terrain
   setVisible('hill', show)
-  if (show) map.setPaintProperty('hill', 'hillshade-exaggeration', strength)
+  // На глобусе тень рельефа даёт грязные пятна поверх снимка: в обычном режиме включаем её только вблизи
+  if (show) map.setPaintProperty('hill', 'hillshade-exaggeration', state.elev ? strength : byZoom(6, 0, 9, strength))
 }
 
 /* ---------- 3D-рельеф ---------- */
