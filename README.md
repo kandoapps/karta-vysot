@@ -27,7 +27,7 @@ npm run preview    # посмотреть сборку локально
 
 - **Движок** — [MapLibre GL JS](https://maplibre.org) 6.15: глобус, 3D-рельеф, `hillshade` и `color-relief` из коробки, живой проект.
 - **Высоты** — [Mapterhorn](https://mapterhorn.com) (Terrarium, до z12), без ключей. Те же тайлы читает воркер `src/elevation.worker.js`: считает мин/макс по экрану и высоту по клику, не тормозя интерфейс.
-- **Подложка** — спутник: Sentinel-2 cloudless (EOX) издалека и Esri World Imagery вблизи; «Схема»: CARTO (светлая/тёмная по теме системы).
+- **Подложка** — спутник: NASA Blue Marble (GIBS) для глобуса, Sentinel-2 cloudless (EOX) на средних масштабах и подложкой вблизи, Esri World Imagery вблизи (`blankTile=false`, иначе Esri рисует серые «Map data not yet available»); «Схема»: CARTO (светлая/тёмная по теме системы).
 - **Подписи** — векторные тайлы OpenFreeMap, названия по-русски.
 - **Поиск** — Nominatim (OpenStreetMap).
 

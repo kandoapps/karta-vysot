@@ -137,6 +137,14 @@ function buildStyle() {
       'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 1, 8, 0.35, 11, 0],
     },
     sources: {
+      // глобус издалека: NASA Blue Marble — синий океан с рельефом дна, горы с тенью
+      marble: {
+        type: 'raster',
+        tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg'],
+        tileSize: 128,
+        maxzoom: 8,
+        attribution: 'Blue Marble © NASA',
+      },
       eox: {
         type: 'raster',
         tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/{z}/{y}/{x}.jpg'],
@@ -146,9 +154,10 @@ function buildStyle() {
       },
       sat: {
         type: 'raster',
-        tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`],
+        // blankTile=false: где подробных снимков нет, Esri отвечает 404, а не серой картинкой «Map data not yet available»
+        tiles: [`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false`],
         tileSize: SAT_TILE,
-        maxzoom: 19,
+        maxzoom: 18,
         attribution: 'Снимки © Esri, Maxar, Earthstar Geographics',
       },
       light: {
@@ -184,7 +193,10 @@ function buildStyle() {
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#00061a' } },
       // на дальних планах — чистая мозаика Sentinel-2, ближе — подробные снимки Esri
-      { id: 'eox', type: 'raster', source: 'eox', maxzoom: 10, paint: EOX_PAINT },
+      // издалека Blue Marble, потом плавно Sentinel-2, вблизи Esri. Sentinel-2 лежит подложкой и вблизи:
+      // там, где у Esri нет подробных снимков, видно хотя бы его, а не пустоту
+      { id: 'eox', type: 'raster', source: 'eox', minzoom: 3.5, paint: { ...EOX_PAINT, 'raster-opacity': byZoom(3.5, 0, 5, 1) } },
+      { id: 'marble', type: 'raster', source: 'marble', maxzoom: 5, paint: { ...SAT_PAINT, 'raster-opacity': byZoom(3.5, 1, 5, 0), 'raster-contrast': 0.08 } },
       { id: 'sat', type: 'raster', source: 'sat', minzoom: 7.5, paint: SAT_PAINT },
       { id: 'light', type: 'raster', source: 'light', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 250 } },
       { id: 'dark', type: 'raster', source: 'dark', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 250 } },
@@ -308,6 +320,7 @@ function applyBase() {
   const sat = state.base === 'sat'
   setVisible('sat', sat)
   setVisible('eox', sat)
+  setVisible('marble', sat)
   setVisible('light', !sat && !isDark())
   setVisible('dark', !sat && isDark())
   for (const id of LABEL_IDS) setVisible(id, state.labels)
@@ -565,6 +578,7 @@ if (!navigator.onLine) toast('Нет интернета. Карта покаже
 let errorToastAt = 0
 map.on('error', (e) => {
   const msg = String(e?.error?.message ?? '')
+  if (e?.error?.status === 404 || /404|not found/i.test(msg)) return // у Esri нет снимков такой подробности — это нормально
   if (!/fetch|network|load|failed/i.test(msg)) return
   if (Date.now() - errorToastAt < 15000) return
   errorToastAt = Date.now()
