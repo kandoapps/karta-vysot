@@ -2,7 +2,7 @@
 // Работает в отдельном потоке, чтобы пересчёт цветов не тормозил интерфейс.
 
 const TILE_URL = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'
-const MAX_CACHE = 48 // декодированных тайлов (по 1 МБ каждый)
+const MAX_CACHE = 32 // декодированных тайлов (по 1 МБ каждый)
 
 const cache = new Map() // ключ -> Promise<Float32Array | null>
 
