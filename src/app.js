@@ -4,6 +4,7 @@ import {
   NavigationControl,
   AttributionControl,
   setWorkerUrl,
+  addProtocol,
 } from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import ElevationWorker from './elevation.worker.js?worker'
@@ -16,10 +17,50 @@ if (import.meta.env.PROD) setWorkerUrl(mapWorkerUrl)
 
 const DEM_TILES = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp' // высоты, Terrarium, до z12
 const DEM_MAX_ZOOM = 12
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services'
+const ESRI = 'esri://server.arcgisonline.com/ArcGIS/rest/services' // через свой протокол, см. ниже
 const CARTO = (name) => ['a', 'b', 'c', 'd'].map((s) => `https://${s}.basemaps.cartocdn.com/${name}/{z}/{x}/{y}@2x.png`)
 
 const HOME_KEY = 'karta-vysot:home'
+
+/* ---------- снимки Esri без серых заглушек ----------
+   Где подробных снимков нет, Esri отдаёт серую картинку «Map data not yet available».
+   С blankTile=false он чаще отвечает 404, но в части мест заглушка зашита как обычный снимок.
+   Поэтому каждый маленький тайл проверяем: сплошной серый #cccccc по краям — это заглушка,
+   её не рисуем, и под ней остаётся снимок Sentinel-2. */
+
+const probeCanvas = new OffscreenCanvas(256, 256)
+const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true })
+const EDGE_POINTS = [[6, 6], [128, 6], [249, 6], [6, 128], [249, 128], [6, 249], [128, 249], [249, 249]]
+
+async function isEsriPlaceholder(buf) {
+  if (buf.byteLength > 6000) return false // у заглушки ~2,5 КБ, настоящие снимки обычно тяжелее
+  try {
+    const bmp = await createImageBitmap(new Blob([buf]))
+    probeCtx.drawImage(bmp, 0, 0, 256, 256)
+    bmp.close?.()
+    return EDGE_POINTS.every(([x, y]) => {
+      const [r, g, b] = probeCtx.getImageData(x, y, 1, 1).data
+      return Math.abs(r - 204) <= 4 && Math.abs(g - 204) <= 4 && Math.abs(b - 204) <= 4
+    })
+  } catch {
+    return false
+  }
+}
+
+addProtocol('esri', async (params, ctl) => {
+  let res
+  try {
+    res = await fetch(params.url.replace('esri://', 'https://'), { signal: ctl.signal })
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err
+    // свой 404 Esri отдаёт без заголовка CORS, и браузер видит его как сетевую ошибку
+    throw new Error(navigator.onLine ? 'esri-missing cors' : 'Failed to fetch')
+  }
+  if (!res.ok) throw new Error(`esri-missing ${res.status}`)
+  const data = await res.arrayBuffer()
+  if (await isEsriPlaceholder(data)) throw new Error('esri-missing placeholder')
+  return { data }
+})
 
 /* ============================================================
    Состояние и элементы
@@ -300,7 +341,7 @@ const map = new MLMap({
 map.addControl(new AttributionControl({ compact: true }), 'bottom-left')
 map.addControl(new NavigationControl({ visualizePitch: true, showCompass: true }), 'top-right')
 
-if (import.meta.env.DEV) window.__map = map
+if (import.meta.env.DEV) Object.assign(window, { __map: map, __isEsriPlaceholder: isEsriPlaceholder })
 
 /** Отступы, чтобы центр карты был в свободной от панели части экрана. */
 function viewPadding() {
@@ -578,7 +619,7 @@ if (!navigator.onLine) toast('Нет интернета. Карта покаже
 let errorToastAt = 0
 map.on('error', (e) => {
   const msg = String(e?.error?.message ?? '')
-  if (e?.error?.status === 404 || /404|not found/i.test(msg)) return // у Esri нет снимков такой подробности — это нормально
+  if (e?.error?.status === 404 || /404|not found|esri-missing/i.test(msg)) return // у Esri нет снимков такой подробности — это нормально
   if (!/fetch|network|load|failed/i.test(msg)) return
   if (Date.now() - errorToastAt < 15000) return
   errorToastAt = Date.now()
