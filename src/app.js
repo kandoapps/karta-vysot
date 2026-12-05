@@ -100,7 +100,6 @@ const state = {
   terrain: true,
   exag: 1.5,
   op: 0.7,
-  palette: 'silk', // 'silk' | 'rainbow'
   elev: false,
   home: null, // { lng, lat, label, elev }
   probe: null, // { lng, lat, elev }
@@ -271,26 +270,13 @@ function buildStyle() {
    Раскраска высот
    ============================================================ */
 
-/* Две палитры. «Шёлк» — как ткань Silk: низины в глубокой тени, склоны кобальтовые,
-   вершины в белом блике (чем светлее, тем выше). «Радуга» — привычная от синего к красному. */
-const PALETTES = {
-  silk: {
-    land: ['#00061a', '#001a8c', '#0033e6', '#5c80ff', '#9db6ff', '#ffffff'],
-    landAboveSea: ['#001a8c', '#0033e6', '#5c80ff', '#9db6ff', '#ffffff'],
-    waterDeep: '#000000',
-    waterShallow: '#00061a',
-  },
-  rainbow: {
-    land: ['#2f67b5', '#3fa45d', '#e9d54a', '#f08a2c', '#d62f2a'],
-    landAboveSea: ['#3fa45d', '#a9cf4f', '#f0d94a', '#f08a2c', '#d62f2a'],
-    waterDeep: '#10346b',
-    waterShallow: '#4a94d4',
-  },
-}
+const LAND = ['#2f67b5', '#3fa45d', '#e9d54a', '#f08a2c', '#d62f2a'] // синий → зелёный → жёлтый → оранжевый → красный
+const LAND_ABOVE_SEA = ['#3fa45d', '#a9cf4f', '#f0d94a', '#f08a2c', '#d62f2a']
+const WATER_DEEP = '#10346b'
+const WATER_SHALLOW = '#4a94d4'
 
 /** Опорные точки градиента [высота, цвет] для видимого диапазона min..max. */
 function rampStops(min, max) {
-  const { land: LAND, landAboveSea: LAND_ABOVE_SEA, waterDeep: WATER_DEEP, waterShallow: WATER_SHALLOW } = PALETTES[state.palette]
   let stops
   if (max <= 0) {
     stops = [
@@ -563,6 +549,7 @@ async function setElevations(on) {
       applyShading()
       el.legend.hidden = false
       await fadeRelief(0, state.op)
+      map.triggerRepaint() // дорисовать раскраску на тайлах, догрузившихся во время появления
     } else {
       state.elev = false
       statsToken++
@@ -884,14 +871,8 @@ document.querySelectorAll('.seg').forEach((seg) => {
   buttons.forEach((b) =>
     b.addEventListener('click', () => {
       buttons.forEach((x) => x.setAttribute('aria-checked', String(x === b)))
-      if (seg.dataset.key === 'base') {
-        state.base = b.dataset.value
-        applyBase()
-      } else {
-        state.palette = b.dataset.value
-        paintRelief(scale.min, scale.max)
-        updateLegend(scale.min, scale.max)
-      }
+      state.base = b.dataset.value
+      applyBase()
     }),
   )
 })
